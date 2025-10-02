@@ -1,0 +1,202 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Identity {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  phone     String?
+  version   Int      @default(1)
+  
+  // Current data (JSON for flexibility in v1)
+  currentData   Json
+  pendingChanges Json?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  addresses     Address[]
+  verifications Verification[]
+  access        PartnerAccess[]
+  auditLogs     AuditLog[]
+  proofPacks    ProofPack[]
+
+  @@map("identities")
+}
+
+model Address {
+  id         String   @id @default(uuid())
+  identityId String
+  version    Int      @default(1)
+  
+  // Address fields
+  street1    String
+  street2    String?
+  city       String
+  state      String
+  zipCode    String
+  country    String   @default("US")
+  
+  // Metadata
+  isCurrent  Boolean  @default(true)
+  effectiveAt DateTime @default(now())
+  
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  // Relations
+  identity   Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@map("addresses")
+}
+
+model Partner {
+  id   String @id @default(uuid())
+  name String
+  slug String @unique
+
+  // API key handling (hashed-at-rest)
+  apiKeyPrefix String @unique // first ~8 chars of key after "vfy_"
+  apiKeyHash   String         // bcrypt hash of full key
+
+  webhookUrl String?
+
+  // Settings
+  autoApprove Boolean @default(false)
+  isActive    Boolean @default(true)
+  isTesting   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  access      PartnerAccess[]
+  webhookLogs WebhookLog[]
+
+  @@map("partners")
+}
+
+model PartnerAccess {
+  id         String @id @default(uuid())
+  identityId String
+  partnerId  String
+
+  // Scopes
+  scopeAddress Boolean @default(false)
+  scopePhone   Boolean @default(false)
+  scopeEmail   Boolean @default(false)
+
+  // Consent metadata
+  consentedAt DateTime @default(now())
+  revokedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  identity Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+  partner  Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([identityId, partnerId], name: "identityId_partnerId")
+  @@map("partner_access")
+}
+
+model Verification {
+  id         String @id @default(uuid())
+  identityId String
+  type       String // 'self', 'usps', 'phone', 'email', etc.
+  status     String // 'pending', 'verified', 'failed'
+  
+  // Verification data and metadata
+  data       Json?
+  verifiedAt DateTime?
+  expiresAt  DateTime?
+  
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  // Relations
+  identity   Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@map("verifications")
+}
+
+model WebhookLog {
+  id        String @id @default(uuid())
+  partnerId String
+  eventId   String @unique
+  eventType String
+  
+  // Request/Response data
+  url       String
+  payload   Json
+  headers   Json?
+  
+  // Status tracking
+  status    String   // 'pending', 'sent', 'failed', 'dlq'
+  attempts  Int      @default(0)
+  lastTryAt DateTime?
+  
+  // Response data
+  responseStatus Int?
+  responseBody   String?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  partner   Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@map("webhook_logs")
+}
+
+model AuditLog {
+  id         String @id @default(uuid())
+  identityId String?
+  action     String // 'identity.created', 'partner.connected', etc.
+  actor      String // 'user', 'system', 'partner'
+  
+  // Request context
+  requestId  String?
+  ipAddress  String?
+  userAgent  String?
+  
+  // Action metadata
+  metadata   Json?
+  
+  createdAt  DateTime @default(now())
+  
+  // Relations
+  identity   Identity? @relation(fields: [identityId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model ProofPack {
+  id         String @id @default(uuid())
+  identityId String
+  version    Int
+  
+  // Proof data
+  manifest   Json    // Signed manifest of changes
+  signature  String  // HMAC signature
+  
+  // Context
+  triggeredBy String  // 'address.changed', 'phone.verified', etc.
+  
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  identity    Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@map("proof_packs")
+}

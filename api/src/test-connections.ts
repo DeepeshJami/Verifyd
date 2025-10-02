@@ -1,14 +1,17 @@
-// Connection test for Module 1
-// Tests connectivity to Postgres and Redis services
+// Connection test for Module 1 & 2
+// Tests connectivity to Postgres, Redis, and Prisma client
 
 import dotenv from 'dotenv';
 import { redis, ensureRedis } from './utils/redis';
+import { PrismaClient } from '@prisma/client';
 
 // Load environment variables
 dotenv.config();
 
+const prisma = new PrismaClient();
+
 async function testConnections() {
-  console.log('Testing Module 1 infrastructure connections...\n');
+  console.log('Testing Module 1 & 2 infrastructure connections...\n');
 
   // Test Redis connection
   try {
@@ -17,6 +20,21 @@ async function testConnections() {
     console.log('✅ Redis connection successful:', pong);
   } catch (error) {
     console.error('❌ Redis connection failed:', error);
+    process.exit(1);
+  }
+
+  // Test Prisma/Postgres connection
+  try {
+    await prisma.$connect();
+    const result = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT COUNT(*) as count FROM identities
+    `;
+    console.log(
+      '✅ Prisma/Postgres connection successful. Identities count:',
+      Number(result[0].count)
+    );
+  } catch (error) {
+    console.error('❌ Prisma/Postgres connection failed:', error);
     process.exit(1);
   }
 
@@ -33,10 +51,11 @@ async function testConnections() {
     process.env.WEBHOOK_SECRET ? '✅ Set' : '❌ Missing'
   );
 
-  console.log('\n🎉 Module 1 infrastructure test completed successfully!');
+  console.log('\n🎉 Module 1 & 2 infrastructure test completed successfully!');
 
-  // Close Redis connection
+  // Close connections
   await redis.quit();
+  await prisma.$disconnect();
   process.exit(0);
 }
 
