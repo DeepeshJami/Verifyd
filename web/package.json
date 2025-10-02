@@ -1,0 +1,17 @@
+{
+  "name": "@verifyd/web",
+  "version": "1.0.0",
+  "description": "Verifyd web interface",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Web dev server - implement later'",
+    "build": "echo 'Web build - implement later'",
+    "lint": "echo 'Web lint - implement later'",
+    "lint:fix": "echo 'Web lint fix - implement later'",
+    "type-check": "echo 'Web type-check - implement later'",
+    "test": "echo 'Web tests - implement later'",
+    "clean": "echo 'Web clean - implement later'"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

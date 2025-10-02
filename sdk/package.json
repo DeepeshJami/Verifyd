@@ -1,0 +1,18 @@
+{
+  "name": "@verifyd/sdk",
+  "version": "1.0.0",
+  "description": "Verifyd Partner SDK",
+  "private": true,
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "echo 'SDK dev - implement in Module 12'",
+    "build": "echo 'SDK build - implement in Module 12'",
+    "lint": "echo 'SDK lint - implement in Module 12'",
+    "lint:fix": "echo 'SDK lint fix - implement in Module 12'",
+    "type-check": "echo 'SDK type-check - implement in Module 12'",
+    "test": "echo 'SDK tests - implement in Module 12'",
+    "clean": "echo 'SDK clean - implement in Module 12'"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
