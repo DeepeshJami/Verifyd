@@ -11,13 +11,19 @@
     "lint:fix": "eslint src --ext .ts --fix",
     "type-check": "tsc --noEmit",
     "test": "echo 'API tests - implement later'",
+    "test:connections": "npx tsx src/test-connections.ts",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^6.21.0",
     "@typescript-eslint/parser": "^6.21.0",
+    "dotenv": "^17.2.3",
     "eslint": "^8.57.0",
     "eslint-config-prettier": "^9.1.0",
+    "tsx": "^4.20.6",
     "typescript": "^5.4.2"
+  },
+  "dependencies": {
+    "redis": "^5.8.2"
   }
 }
