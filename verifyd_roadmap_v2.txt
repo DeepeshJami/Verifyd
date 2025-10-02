@@ -1,0 +1,334 @@
+# Verifyd: Build Roadmap — Reviewer-Integrated Edition (SDK-only, No Automation)
+
+This edition incorporates the senior technical review recommendations:
+1) **Consent sessions in Redis (TTL, horizontally scalable).**
+2) **Partner API keys are hashed-at-rest with prefix; rotate/regenerate flows.**
+3) **Notes toward a structured V2 for versioned identity data.**
+4) **Cron/retry behavior clarified and docs-ready.**
+5) **Infra: docker-compose with Postgres + Redis for local dev.**
+
+==============================================================================
+INFRA: docker-compose (Postgres + Redis)
+==============================================================================
+
+# File: infrastructure/docker-compose.yml
+version: "3.9"
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: verifyd
+    ports: ["5432:5432"]
+    volumes:
+      - db_data:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    ports: ["6379:6379"]
+    volumes:
+      - redis_data:/data
+volumes:
+  db_data:
+  redis_data:
+
+Add to api/.env:
+REDIS_URL=redis://localhost:6379
+
+==============================================================================
+PRISMA SCHEMA (Partner keys hashed; new columns)
+==============================================================================
+
+# File: api/prisma/schema.prisma (diff-focused excerpt)
+model Partner {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+
+  // API key handling (hashed-at-rest)
+  apiKeyPrefix String   @unique   // first ~8 chars of key after "vfy_"
+  apiKeyHash   String              // bcrypt hash of full key
+
+  webhookUrl  String?
+
+  // Settings
+  autoApprove Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  isTesting   Boolean  @default(true)
+
+  createdAt   DateTime @default(now())
+
+  // Relations
+  access      PartnerAccess[]
+  webhookLogs WebhookLog[]
+}
+
+# Migration note:
+# 1) Remove old Partner.apiKey from schema (drop column).
+# 2) Add apiKeyPrefix, apiKeyHash.
+# 3) For greenfield, no data migration necessary.
+
+
+==============================================================================
+ENV VARS
+==============================================================================
+
+# File: api/.env (additions)
+REDIS_URL=redis://localhost:6379
+
+# SECURITY
+# WEBHOOK_SECRET remains (used to derive per-partner signing secret).
+# Add BCRYPT_ROUNDS if you want to tune cost, default 12.
+BCRYPT_ROUNDS=12
+
+
+==============================================================================
+REDIS CLIENT
+==============================================================================
+
+# File: api/src/utils/redis.ts
+import { createClient } from 'redis';
+
+const url = process.env.REDIS_URL || 'redis://localhost:6379';
+export const redis = createClient({ url });
+
+redis.on('error', (err) => {
+  console.error('Redis Client Error', err);
+});
+
+export async function ensureRedis() {
+  if (!redis.isOpen) {
+    await redis.connect();
+  }
+}
+
+==============================================================================
+CONSENT SERVICE — Redis-backed Sessions (TTL)
+==============================================================================
+
+# File: api/src/services/consent.service.ts
+import { prisma } from '../index';
+import crypto from 'crypto';
+import { ensureRedis, redis } from '../utils/redis';
+
+type ConsentScopes = { address: boolean; phone: boolean; email: boolean };
+
+export class ConsentService {
+  private static key(sessionToken: string) { return `vfy:consent:${sessionToken}`; }
+  private static ttlSeconds() { return 10 * 60; } // 10 minutes
+
+  static async initiate(partnerId: string, identityId: string, scopes: ConsentScopes, opts?: { redirectUri?: string; state?: string }) {
+    const partner = await prisma.partner.findUnique({ where: { id: partnerId } });
+    if (!partner || !partner.isActive) throw new Error('Invalid partner');
+
+    const sessionToken = crypto.randomBytes(32).toString('hex');
+    const payload = {
+      partnerId, identityId, scopes,
+      redirectUri: opts?.redirectUri, state: opts?.state, createdAt: Date.now()
+    };
+
+    await ensureRedis();
+    await redis.setEx(this.key(sessionToken), this.ttlSeconds(), JSON.stringify(payload));
+
+    return {
+      sessionToken,
+      consentUrl: `${process.env.WEB_DOMAIN}/consent/${sessionToken}`,
+      partner: { id: partner.id, name: partner.name, slug: partner.slug }
+    };
+  }
+
+  static async approve(sessionToken: string) {
+    await ensureRedis();
+    const raw = await redis.get(this.key(sessionToken));
+    if (!raw) throw new Error('Invalid or expired session');
+    const session = JSON.parse(raw) as any;
+
+    const access = await prisma.partnerAccess.upsert({
+      where: { identityId_partnerId: { identityId: session.identityId, partnerId: session.partnerId } },
+      update: {
+        scopeAddress: !!session.scopes.address,
+        scopePhone: !!session.scopes.phone,
+        scopeEmail: !!session.scopes.email,
+        consentedAt: new Date(),
+        revokedAt: null
+      },
+      create: {
+        identityId: session.identityId,
+        partnerId: session.partnerId,
+        scopeAddress: !!session.scopes.address,
+        scopePhone: !!session.scopes.phone,
+        scopeEmail: !!session.scopes.email
+      }
+    });
+
+    await prisma.auditLog.create({
+      data: { identityId: session.identityId, action: 'partner.connected', actor: 'user', metadata: { partnerId: session.partnerId, scopes: session.scopes } }
+    });
+
+    if (session.redirectUri) {
+      const qs = new URLSearchParams({
+        status: 'approved',
+        identity_id: session.identityId,
+        partner_id: session.partnerId,
+        state: session.state || ''
+      }).toString();
+      await redis.del(this.key(sessionToken));
+      return { access, redirect: `${session.redirectUri}?${qs}` };
+    }
+
+    await redis.del(this.key(sessionToken));
+    return { access };
+  }
+
+  static async deny(sessionToken: string) {
+    await ensureRedis();
+    const raw = await redis.get(this.key(sessionToken));
+    if (!raw) throw new Error('Invalid or expired session');
+    const session = JSON.parse(raw) as any;
+
+    await prisma.auditLog.create({
+      data: { identityId: session.identityId, action: 'partner.connect_denied', actor: 'user', metadata: { partnerId: session.partnerId } }
+    });
+
+    await redis.del(this.key(sessionToken));
+
+    if (session.redirectUri) {
+      const qs = new URLSearchParams({ status: 'denied', state: session.state || '' }).toString();
+      return { redirect: `${session.redirectUri}?${qs}` };
+    }
+    return { status: 'denied' };
+  }
+
+  static async revoke(identityId: string, partnerId: string) {
+    await prisma.partnerAccess.update({
+      where: { identityId_partnerId: { identityId, partnerId } },
+      data: { revokedAt: new Date() }
+    });
+    await prisma.auditLog.create({
+      data: { identityId, action: 'partner.revoked', actor: 'user', metadata: { partnerId } }
+    });
+    return { status: 'revoked' };
+  }
+}
+
+==============================================================================
+PARTNER SERVICE — Key Generation (hash-at-rest) + Rotation
+==============================================================================
+
+# File: api/src/services/partner.service.ts
+import { prisma } from '../index';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+
+const ROUNDS = Number(process.env.BCRYPT_ROUNDS || 12);
+
+export class PartnerService {
+  private static prefixOf(key: string) {
+    // after "vfy_", take next 8 chars as prefix index
+    const idx = key.indexOf('_');
+    return key.slice(idx + 1, idx + 1 + 8);
+  }
+
+  static generateApiKeyMaterial() {
+    const raw = crypto.randomBytes(40).toString('base64url'); // ~53 chars
+    return `vfy_${raw}`;
+  }
+
+  static async create(data: { name: string; slug: string; webhookUrl?: string; }) {
+    const apiKeyPlain = this.generateApiKeyMaterial();
+    const apiKeyHash = await bcrypt.hash(apiKeyPlain, ROUNDS);
+    const apiKeyPrefix = this.prefixOf(apiKeyPlain);
+
+    const partner = await prisma.partner.create({
+      data: { ...data, apiKeyPrefix, apiKeyHash, isTesting: true }
+    });
+
+    // IMPORTANT: Return the plaintext key ONCE
+    return { partner, apiKey: apiKeyPlain };
+  }
+
+  static async rotateKey(partnerId: string) {
+    const apiKeyPlain = this.generateApiKeyMaterial();
+    const apiKeyHash = await bcrypt.hash(apiKeyPlain, ROUNDS);
+    const apiKeyPrefix = this.prefixOf(apiKeyPlain);
+    const updated = await prisma.partner.update({
+      where: { id: partnerId },
+      data: { apiKeyPrefix, apiKeyHash }
+    });
+    return { partner: updated, apiKey: apiKeyPlain };
+  }
+
+  static async getByPrefix(prefix: string) {
+    return prisma.partner.findUnique({ where: { apiKeyPrefix: prefix } });
+  }
+}
+
+==============================================================================
+AUTH MIDDLEWARE — Partner Auth (hash compare by prefix)
+==============================================================================
+
+# File: api/src/middleware/auth.ts (partner section only)
+import bcrypt from 'bcryptjs';
+import { PartnerService } from '../services/partner.service';
+
+export const authenticatePartner = async (req: any, res: any, next: any) => {
+  try {
+    const presented = (req.headers['x-api-key'] as string) || '';
+    if (!presented) throw new Error('No API key');
+
+    // Extract prefix after "vfy_"
+    const idx = presented.indexOf('_');
+    if (idx < 0) throw new Error('Malformed API key');
+    const prefix = presented.slice(idx + 1, idx + 1 + 8);
+
+    const partner = await PartnerService.getByPrefix(prefix);
+    if (!partner || !partner.isActive) throw new Error('Invalid API key');
+
+    const ok = await bcrypt.compare(presented, partner.apiKeyHash);
+    if (!ok) throw new Error('Invalid API key');
+
+    req.partner = partner;
+    next();
+  } catch (error) {
+    res.status(401).json({ error: 'Invalid API key' });
+  }
+};
+
+==============================================================================
+WEBHOOK SIGNATURE — unchanged behavior, per-partner secret derivation
+==============================================================================
+
+# File: api/src/services/webhook.service.ts (excerpt)
+const perPartnerSecret = process.env.WEBHOOK_SECRET! + partner.apiKeyPrefix;
+// Optionally, derive with HMAC using apiKeyHash to avoid exposing prefix-only derivative.
+// Keep the same header contract: x-vfy-signature (HMAC SHA-256 of ts.rawBody), x-vfy-timestamp.
+
+==============================================================================
+IDENTITY DATA MODEL — V2 NOTE
+==============================================================================
+
+- Current MVP uses Json fields (`currentData`, `pendingChanges`) for speed/flexibility.
+- For V2, consider a `VersionedRecord` table:
+  VersionedRecord(id, identityId, version, payloadJson, createdAt, effectiveAt)
+  + Field projections or materialized views for commonly filtered attributes (state, zip).
+
+==============================================================================
+CRON/RETRY DOC NOTE
+==============================================================================
+
+- The retry cron runs every 15 minutes to *check readiness*.
+- Actual retries follow per-event backoff schedule (1m, 4m, 16m, 64m, 256m, ... up to 24h cap).
+- DLQ marks events after N attempts (e.g., 7). Provide a Replay API and a DLQ dashboard in the partner portal.
+
+==============================================================================
+TESTS — Minimal updates
+==============================================================================
+
+- Inject a mock Redis in unit tests for ConsentService (or spin up redis via test docker).
+- For Partner auth, verify that using the returned plaintext key passes, and any mutation fails.
+- Add a test for rotateKey → old key fails, new key passes.
+
+# End of Reviewer-Integrated Edition

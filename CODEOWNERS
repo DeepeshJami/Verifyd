@@ -1,0 +1,20 @@
+# Global ownership
+* @you
+
+# API-specific files
+/api/ @you
+
+# Web-specific files  
+/web/ @you
+
+# SDK-specific files
+/sdk/ @you
+
+# Infrastructure
+/infrastructure/ @you
+/.github/ @you
+
+# Documentation
+/docs/ @you
+README.md @you
+*.md @you
