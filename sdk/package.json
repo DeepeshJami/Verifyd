@@ -1,18 +1,47 @@
 {
   "name": "@verifyd/sdk",
   "version": "1.0.0",
-  "description": "Verifyd Partner SDK",
+  "description": "Verifyd Partner SDK for identity verification integration",
   "private": true,
   "main": "dist/index.js",
+  "module": "dist/index.esm.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
-    "dev": "echo 'SDK dev - implement in Module 12'",
-    "build": "echo 'SDK build - implement in Module 12'",
-    "lint": "echo 'SDK lint - implement in Module 12'",
-    "lint:fix": "echo 'SDK lint fix - implement in Module 12'",
-    "type-check": "echo 'SDK type-check - implement in Module 12'",
-    "test": "echo 'SDK tests - implement in Module 12'",
-    "clean": "echo 'SDK clean - implement in Module 12'"
+    "build": "tsc && npm run build:bundle",
+    "build:bundle": "rollup -c rollup.config.js",
+    "type-check": "tsc --noEmit",
+    "clean": "rm -rf dist",
+    "dev": "tsc --watch",
+    "test": "npm run build && node -e \"console.log('SDK built successfully')\"",
+    "prepublishOnly": "npm run clean && npm run build"
   },
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "rollup": "^3.0.0",
+    "rollup-plugin-typescript2": "^0.34.0",
+    "typescript": "^5.4.2"
+  },
+  "keywords": [
+    "verifyd",
+    "identity",
+    "verification",
+    "sdk",
+    "partner",
+    "api"
+  ],
+  "author": "Verifyd Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/verifyd/sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/verifyd/sdk/issues"
+  },
+  "homepage": "https://docs.verifyd.com"
 }

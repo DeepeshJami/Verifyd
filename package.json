@@ -25,9 +25,9 @@
     "type-check": "pnpm -r run type-check",
     "test": "pnpm -r run test",
     "clean": "pnpm -r run clean && rm -rf node_modules",
-    "prisma:generate": "pnpm --filter api prisma generate",
-    "prisma:migrate": "pnpm --filter api prisma migrate dev",
-    "prisma:studio": "pnpm --filter api prisma studio"
+    "prisma:generate": "pnpm --filter api run db:generate",
+    "prisma:migrate": "pnpm --filter api run db:migrate",
+    "prisma:studio": "pnpm --filter api run db:studio"
   },
   "devDependencies": {
     "@types/node": "^24.6.2",

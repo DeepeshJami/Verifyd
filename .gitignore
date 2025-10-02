@@ -19,6 +19,19 @@ build/
 out/
 .next/
 
+# Logs
+*.log
+logs/
+server.log
+server.pid
+wget-log*
+
+# Temporary files
+*.tmp
+*.cache
+.nyc_output/
+coverage/
+
 # IDEs
 .vscode/
 .idea/
@@ -28,6 +41,25 @@ out/
 
 # OS
 .DS_Store
+Thumbs.db
+
+# Testing
+test-results/
+playwright-report/
+coverage/
+
+# Database
+*.db
+*.sqlite
+
+# Uploads and documents (development)
+uploads/
+documents/
+temp/
+
+# Monitoring and profiling
+.clinic/
+prof/
 .DS_Store?
 ._*
 .Spotlight-V100

@@ -1,0 +1,40 @@
+{
+  "name": "@verifyd/sdk",
+  "version": "1.0.0",
+  "description": "Verifyd Partner SDK for identity verification integration",
+  "private": true,
+  "main": "src/index.js",
+  "types": "src/index.d.ts",
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "type-check": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.2"
+  },
+  "keywords": [
+    "verifyd",
+    "identity",
+    "verification",
+    "sdk",
+    "partner",
+    "api"
+  ],
+  "author": "Verifyd Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/verifyd/sdk.git"
+  },
+  "bugs": {
+    "url": "https://github.com/verifyd/sdk/issues"
+  },
+  "homepage": "https://docs.verifyd.com"
+}

@@ -12,18 +12,15 @@ datasource db {
 
 model Identity {
   id        String   @id @default(uuid())
-  email     String   @unique
-  phone     String?
-  version   Int      @default(1)
-  
-  // Current data (JSON for flexibility in v1)
-  currentData   Json
-  pendingChanges Json?
-  
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  
+
+  // The canonical email, used for lookups.
+  // This could be denormalized from the current version for performance.
+  email     String   @unique
+
   // Relations
+  versions      IdentityVersion[]
   addresses     Address[]
   verifications Verification[]
   access        PartnerAccess[]
@@ -31,6 +28,29 @@ model Identity {
   proofPacks    ProofPack[]
 
   @@map("identities")
+}
+
+model IdentityVersion {
+  id          String   @id @default(uuid())
+  identityId  String
+  version     Int
+  
+  // Versioned data
+  phone       String?
+  data        Json
+  
+  // Metadata
+  isCurrent   Boolean  @default(true)
+  effectiveAt DateTime @default(now())
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  identity    Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  @@unique([identityId, version])
+  @@map("identity_versions")
 }
 
 model Address {

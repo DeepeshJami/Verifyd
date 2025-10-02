@@ -1,0 +1,529 @@
+openapi: 3.1.0
+info:
+  title: Verifyd Partner API
+  version: 1.0.0
+  description: |
+    Verifyd Partner API for identity verification integration.
+    
+    ## Authentication
+    
+    All API requests require authentication using your API key in the `X-API-Key` header.
+    
+    ## Webhook Security
+    
+    Webhook payloads are signed using HMAC SHA-256. Verify signatures using the `x-vfy-signature` header.
+    
+  contact:
+    name: Verifyd Support
+    email: support@verifyd.com
+    url: https://verifyd.com/support
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: https://api.verifyd.com
+    description: Production server
+  - url: https://api-staging.verifyd.com
+    description: Staging server
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /api/v1/consent/initiate:
+    post:
+      summary: Initiate consent flow
+      description: Start a consent flow for an identity to grant partner access
+      operationId: initiateConsent
+      tags:
+        - Consent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+            examples:
+              basic:
+                summary: Basic consent request
+                value:
+                  identityId: "identity-123"
+                  scopes:
+                    address: true
+                    phone: false
+                    email: true
+              with_redirect:
+                summary: With redirect URI
+                value:
+                  identityId: "identity-123"
+                  scopes:
+                    address: true
+                    phone: true
+                    email: true
+                  redirectUri: "https://yourapp.com/auth/callback"
+                  state: "user-session-123"
+      responses:
+        '200':
+          description: Consent flow initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentResponse'
+              examples:
+                success:
+                  summary: Successful consent initiation
+                  value:
+                    sessionToken: "session_abc123def456"
+                    consentUrl: "https://app.verifyd.com/consent/session_abc123def456"
+                    partner:
+                      id: "partner-456"
+                      name: "Your App"
+                      slug: "your-app"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimit'
+
+  /api/v1/partner/identities/{identityId}:
+    get:
+      summary: Get identity data
+      description: Retrieve identity data for a consented identity
+      operationId: getIdentity
+      tags:
+        - Identity
+      parameters:
+        - name: identityId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The identity ID to retrieve
+          example: "identity-123"
+      responses:
+        '200':
+          description: Identity data retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Identity'
+        '403':
+          description: No consent or insufficient scopes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Access denied: No consent or insufficient scopes"
+        '404':
+          description: Identity not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Identity not found"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/partner/info:
+    get:
+      summary: Get partner information
+      description: Retrieve information about your partner account
+      operationId: getPartnerInfo
+      tags:
+        - Partner
+      responses:
+        '200':
+          description: Partner information retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartnerInfo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/v1/partner/webhook:
+    post:
+      summary: Test webhook endpoint
+      description: Send a test webhook to verify your endpoint configuration
+      operationId: testWebhook
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Your webhook endpoint URL
+                eventType:
+                  type: string
+                  enum: [identity.updated, address.changed, verification.completed]
+                  description: Type of test event to send
+              required: [url, eventType]
+            example:
+              url: "https://yourapp.com/webhooks/verifyd"
+              eventType: "identity.updated"
+      responses:
+        '200':
+          description: Test webhook sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  eventId:
+                    type: string
+                  deliveredAt:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Your Verifyd API key (starts with 'vfy_')
+
+  schemas:
+    ConsentRequest:
+      type: object
+      required:
+        - identityId
+        - scopes
+      properties:
+        identityId:
+          type: string
+          description: The identity to request consent for
+          example: "identity-123"
+        scopes:
+          $ref: '#/components/schemas/ConsentScopes'
+        redirectUri:
+          type: string
+          format: uri
+          description: URL to redirect to after consent (optional)
+          example: "https://yourapp.com/auth/callback"
+        state:
+          type: string
+          description: Optional state parameter for your tracking
+          example: "user-session-123"
+
+    ConsentScopes:
+      type: object
+      required:
+        - address
+        - phone
+        - email
+      properties:
+        address:
+          type: boolean
+          description: Request access to address information
+        phone:
+          type: boolean
+          description: Request access to phone number
+        email:
+          type: boolean
+          description: Request access to email address
+      example:
+        address: true
+        phone: false
+        email: true
+
+    ConsentResponse:
+      type: object
+      properties:
+        sessionToken:
+          type: string
+          description: Session token for the consent flow
+          example: "session_abc123def456"
+        consentUrl:
+          type: string
+          format: uri
+          description: URL to redirect user for consent
+          example: "https://app.verifyd.com/consent/session_abc123def456"
+        partner:
+          $ref: '#/components/schemas/PartnerInfo'
+
+    Identity:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Unique identity identifier
+          example: "identity-123"
+        email:
+          type: string
+          format: email
+          description: Primary email address
+          example: "user@example.com"
+        phone:
+          type: string
+          description: Phone number (if consented)
+          example: "+1234567890"
+          nullable: true
+        version:
+          type: integer
+          description: Current version number
+          example: 3
+        currentData:
+          $ref: '#/components/schemas/IdentityData'
+        currentAddress:
+          $ref: '#/components/schemas/Address'
+          nullable: true
+        verifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Verification'
+        lastUpdatedAt:
+          type: string
+          format: date-time
+          description: When the identity was last updated
+          example: "2023-12-01T12:00:00Z"
+
+    IdentityData:
+      type: object
+      properties:
+        firstName:
+          type: string
+          example: "John"
+        lastName:
+          type: string
+          example: "Doe"
+        dateOfBirth:
+          type: string
+          format: date
+          example: "1990-01-01"
+          nullable: true
+        ssn:
+          type: string
+          description: Last 4 digits only
+          example: "1234"
+          nullable: true
+
+    Address:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "address-456"
+        street1:
+          type: string
+          example: "123 Main St"
+        street2:
+          type: string
+          example: "Apt 4B"
+          nullable: true
+        city:
+          type: string
+          example: "San Francisco"
+        state:
+          type: string
+          example: "CA"
+        zipCode:
+          type: string
+          example: "94105"
+        country:
+          type: string
+          example: "US"
+        version:
+          type: integer
+          example: 1
+        effectiveAt:
+          type: string
+          format: date-time
+          example: "2023-12-01T12:00:00Z"
+
+    Verification:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "verification-789"
+        type:
+          type: string
+          enum: [self, usps_address, phone_sms, document_upload]
+          example: "usps_address"
+        status:
+          type: string
+          enum: [pending, verified, failed, expired]
+          example: "verified"
+        verifiedAt:
+          type: string
+          format: date-time
+          example: "2023-12-01T12:00:00Z"
+          nullable: true
+        data:
+          type: object
+          description: Verification-specific data
+          additionalProperties: true
+
+    PartnerInfo:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "partner-456"
+        name:
+          type: string
+          example: "Your App"
+        slug:
+          type: string
+          example: "your-app"
+        webhookUrl:
+          type: string
+          format: uri
+          example: "https://yourapp.com/webhooks/verifyd"
+          nullable: true
+        autoApprove:
+          type: boolean
+          description: Whether consents are auto-approved
+          example: false
+        isActive:
+          type: boolean
+          example: true
+        isTesting:
+          type: boolean
+          description: Whether this is a test partner
+          example: true
+
+    WebhookPayload:
+      type: object
+      properties:
+        identityId:
+          type: string
+          example: "identity-123"
+        partnerId:
+          type: string
+          example: "partner-456"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2023-12-01T12:00:00Z"
+        data:
+          type: object
+          description: Event-specific data
+          additionalProperties: true
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error message
+          example: "Invalid request"
+        code:
+          type: string
+          description: Error code (optional)
+          example: "INVALID_SCOPE"
+        details:
+          type: object
+          description: Additional error details (optional)
+          additionalProperties: true
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Invalid request: missing required field 'identityId'"
+
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Invalid API key"
+
+    RateLimit:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: "Rate limit exceeded. Try again in 60 seconds."
+      headers:
+        X-RateLimit-Limit:
+          description: Request limit per window
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          description: Requests remaining in current window
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          description: When the rate limit resets
+          schema:
+            type: integer
+
+  examples:
+    IdentityUpdatedWebhook:
+      summary: Identity Updated Webhook
+      value:
+        identityId: "identity-123"
+        partnerId: "partner-456"
+        timestamp: "2023-12-01T12:00:00Z"
+        data:
+          previousVersion: 1
+          newVersion: 2
+          changes:
+            firstName: "John"
+            lastName: "Smith"
+          actor: "user"
+
+    AddressChangedWebhook:
+      summary: Address Changed Webhook
+      value:
+        identityId: "identity-123"
+        partnerId: "partner-456"
+        timestamp: "2023-12-01T12:00:00Z"
+        data:
+          newAddress:
+            street1: "123 Main St"
+            city: "San Francisco"
+            state: "CA"
+            zipCode: "94105"
+          previousAddress:
+            street1: "456 Oak Ave"
+            city: "New York"
+            state: "NY"
+            zipCode: "10001"
+
+    VerificationCompletedWebhook:
+      summary: Verification Completed Webhook
+      value:
+        identityId: "identity-123"
+        partnerId: "partner-456"
+        timestamp: "2023-12-01T12:00:00Z"
+        data:
+          type: "usps_address"
+          status: "verified"
+          verificationId: "verification-789"
+
+tags:
+  - name: Consent
+    description: Consent flow operations
+  - name: Identity
+    description: Identity data operations
+  - name: Partner
+    description: Partner account operations
+  - name: Webhooks
+    description: Webhook testing and management
